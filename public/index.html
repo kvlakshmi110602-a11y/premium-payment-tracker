@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Premium Payment Tracker — sample</title>
+<style>
+  body{font-family:system-ui,sans-serif;margin:0;background:#faf7f2;color:#1a1a1a}
+  header{background:#111;color:#fff;padding:1.5rem} header h1{margin:0;font-size:1.6rem}
+  header p{color:#ddd;max-width:60ch}
+  main{max-width:960px;margin:0 auto;padding:1rem}
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:1rem;margin:1rem 0}
+  .card{background:#fff;border:2px solid #111;border-radius:10px;padding:1rem}
+  .card b{font-size:1.4rem;display:block}
+  .badge{display:inline-block;padding:.15rem .55rem;border-radius:999px;font-size:.8rem;font-weight:700;border:1.5px solid #111}
+  .due-today,.partial-due-today{background:#ffe08a}.overdue-in-grace,.partial-overdue{background:#ffb3a7}
+  .past-grace{background:#c8102e;color:#fff}.due-soon{background:#fff3c4}.scheduled{background:#cfe8ff}
+  .upcoming{background:#e6e6e6}.paid{background:#bfe8c8}
+  table{width:100%;border-collapse:collapse;background:#fff}
+  th,td{border:1px solid #ccc;padding:.5rem;text-align:left}
+  button{background:#c8102e;color:#fff;border:0;border-radius:8px;padding:.45rem .9rem;font-weight:700;cursor:pointer}
+  button.secondary{background:#111}
+  button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #005fcc;outline-offset:2px}
+  label{font-weight:600} .row{display:flex;gap:1rem;flex-wrap:wrap;align-items:end;margin:1rem 0}
+  #status{min-height:1.4em;font-weight:600}
+</style>
+</head>
+<body>
+<header>
+  <h1>Premium Payment Tracker</h1>
+  <p>Sample-data demo by Venkata Lakshmi Kothapalli (Full Stack Developer). Fictional policies only — no real payments are processed.</p>
+</header>
+<main>
+  <section aria-label="Summary" class="cards" id="cards"></section>
+  <div class="row">
+    <div><label for="q">Search</label><br><input id="q" type="search" placeholder="Name, product, policy ID"></div>
+    <div><label for="statusFilter">Status</label><br>
+      <select id="statusFilter"><option value="">All statuses</option></select></div>
+    <div><label for="sort">Sort</label><br>
+      <select id="sort"><option value="dueDate">Due date</option><option value="balanceDesc">Balance (high first)</option><option value="holder">Holder</option></select></div>
+  </div>
+  <p id="status" role="status" aria-live="polite"></p>
+  <table aria-label="Policies and premium status">
+    <thead><tr><th>Policy</th><th>Holder / product</th><th>Premium</th><th>Balance due</th><th>Next due</th><th>Status</th><th>Autopay</th><th>Action</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <h2>Payment history</h2>
+  <table aria-label="Payment history">
+    <thead><tr><th>Date</th><th>Policy</th><th>Amount</th><th>Method</th><th>Status</th><th>Confirmation</th></tr></thead>
+    <tbody id="history"></tbody>
+  </table>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const label = (s) => s.replaceAll("-", " ");
+async function load() {
+  const sum = await (await fetch("/api/summary")).json();
+  $("cards").innerHTML = [
+    ["Due in next 30 days", sum.dueNext30], ["Overdue balance", sum.overdue],
+    ["Paid this year", sum.paidThisYear], ["On-time rate", sum.onTimeRate + "%"],
+    ["On autopay", sum.autopayCount + " of " + sum.policyCount],
+  ].map(([k, v]) => `<div class="card"><span>${k}</span><b>${v}</b></div>`).join("");
+  const params = new URLSearchParams({ q: $("q").value, status: $("statusFilter").value, sort: $("sort").value });
+  const { policies } = await (await fetch("/api/policies?" + params)).json();
+  $("rows").innerHTML = policies.map((p) => `<tr>
+    <td>${p.id}</td><td>${p.holder}<br><small>${p.product} · ${p.frequency}</small></td>
+    <td>${p.premium}</td><td>${p.balance}</td><td>${p.nextDueDate}</td>
+    <td><span class="badge ${p.status}">${label(p.status)}</span></td>
+    <td>${p.autopay ? "On" : "Off"}<br><small>${label(p.method)} •••${p.methodLast4}</small></td>
+    <td>${p.balanceCents > 0 ? `<button data-pay="${p.id}" data-amount="${p.balanceCents}">Pay ${p.balance}</button>` : "—"}</td></tr>`).join("");
+  document.querySelectorAll("[data-pay]").forEach((b) => b.addEventListener("click", () => pay(b.dataset.pay, Number(b.dataset.amount))));
+  const { payments } = await (await fetch("/api/payments")).json();
+  $("history").innerHTML = payments.map((p) => `<tr><td>${p.date}</td><td>${p.policyId}</td><td>${p.amount}</td><td>${label(p.method)}</td><td>${p.status}</td><td>${p.confirmation || "—"}</td></tr>`).join("");
+}
+async function pay(policyId, amountCents) {
+  const r = await (await fetch("/api/payments", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ policyId, amountCents }) })).json();
+  $("status").textContent = r.ok ? `Payment recorded for ${policyId}. Confirmation ${r.payment.confirmation}. Next due ${r.policy.nextDueDate}.` : r.error;
+  load();
+}
+["q", "statusFilter", "sort"].forEach((id) => $(id).addEventListener("input", load));
+["due-soon","due-today","overdue-in-grace","partial-overdue","past-grace","scheduled","upcoming","paid"]
+  .forEach((s) => $("statusFilter").insertAdjacentHTML("beforeend", `<option value="${s}">${label(s)}</option>`));
+load();
+</script>
+</body>
+</html>
